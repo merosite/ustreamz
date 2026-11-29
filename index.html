@@ -2327,6 +2327,28 @@
             display: none !important;
         }
     }
+    /* Uniform size & rounded corners for channel logos in grid */
+    #umc-live-tv-app .channel-logo-frame {
+        width: 78%;
+        height: 80%;
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        padding: 4px;
+        box-shadow: 0 4px 12px rgba(2, 6, 23, 0.45);
+    }
+    #umc-live-tv-app .channel-logo-img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        border-radius: 9px;
+        display: block;
+    }
+
     /* Full-player transparent Screen Guard over embed video area (blocks all watermark/ad link clicks without affecting video sizing or bottom controls) */
     #embed-watermark-shield {
         position: absolute;
@@ -2354,6 +2376,14 @@
         pointer-events: auto;
         cursor: default;
         touch-action: manipulation;
+    }
+    /* On mobile/touch devices, never block taps on embed PHP streams (sandbox already blocks popups/redirects) */
+    @media (max-width: 1024px) and (hover: none), (max-width: 767px) {
+        #embed-watermark-shield,
+        .mv-embed-watermark-shield {
+            display: none !important;
+            pointer-events: none !important;
+        }
     }
     </style>
 </head>
@@ -2595,7 +2625,7 @@
                 </div>
 
                 <!-- Fallback Iframe for Embeds / Null-Origin Sandbox -->
-                <iframe id="embed-element" class="hidden w-full h-full border-0 bg-black" sandbox="allow-scripts allow-same-origin allow-presentation allow-forms" allow="autoplay; encrypted-media; picture-in-picture; fullscreen; presentation" allowfullscreen referrerpolicy="no-referrer"></iframe>
+                <iframe id="embed-element" class="hidden w-full h-full border-0 bg-black" sandbox="allow-scripts allow-same-origin allow-presentation allow-forms" allow="autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *; accelerometer; gyroscope" allowautoplay="true" playsinline="true" allowfullscreen referrerpolicy="no-referrer"></iframe>
                 <div id="embed-watermark-shield" class="hidden" onclick="event.preventDefault();event.stopPropagation();if(typeof resetPlayerOverlayTimeout==='function')resetPlayerOverlayTimeout();" onmousedown="event.preventDefault();event.stopPropagation();" ondblclick="event.preventDefault();event.stopPropagation();if(typeof toggleAppFullScreen==='function')toggleAppFullScreen(event);" oncontextmenu="return false;" aria-hidden="true"></div>
                 
                 <!-- Live Stream Status Indicator Dot (Icon Only, No Text) -->
@@ -8468,7 +8498,7 @@
                             ${markChkHtml}
                             ${isFileOrAppCard ? '' : `<span class="channel-status-dot status-${statusState}" title="${escapeLogoAttr(statusTitle)}"></span>`}
                             <div class="absolute inset-0 flex items-center justify-center text-slate-600 font-black text-xl md:text-2xl tracking-wider select-none">${initials}</div>
-                            ${logoUrl ? `<img src="${logoUrl}" alt="${name}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';" class="relative z-[1] w-full h-full max-w-full max-h-full object-contain drop-shadow-md transition-transform duration-200 group-hover:scale-105">` : ''}
+                            ${logoUrl ? `<div class="channel-logo-frame relative z-[1]"><img src="${logoUrl}" alt="${name}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.style.display='none';" class="channel-logo-img transition-transform duration-200 group-hover:scale-105"></div>` : ''}
                             <div class="play-overlay absolute inset-0 bg-black/55 backdrop-blur-[1px] flex items-center justify-center opacity-0 transition-opacity duration-150 z-[2]">
                                 <div class="${isFileOrAppCard ? 'bg-emerald-600' : 'bg-indigo-600'} text-white rounded-full p-3 shadow-xl flex items-center justify-center"><i data-lucide="${isFileOrAppCard ? 'download' : 'play'}" class="!w-5 !h-5 ${isFileOrAppCard ? '' : 'ml-0.5 fill-current'}"></i></div>
                             </div>
@@ -9552,15 +9582,105 @@
             return /\.(?:mp4|webm|ogg|mov)(?:[?#]|$)/i.test(String(url || '').trim());
         }
 
+        function buildAutoplayEmbedUrl(rawUrl) {
+            const src = String(rawUrl || '').trim();
+            if (!/^https?:\/\//i.test(src)) return src;
+            try {
+                const u = new URL(src);
+                const lowerHref = src.toLowerCase();
+                const hasSignedParam = /(?:^|[?&])(?:hdnts|sig|signature|hmac|expires|policy|key-pair-id|x-amz-signature)=/i.test(lowerHref);
+                const isEmbedLike = /\.php(?:[?#]|$)|\/(?:embed|player|play|live|watch|stream)/i.test(u.pathname) || u.search.length > 0;
+                if (!hasSignedParam && isEmbedLike) {
+                    if (!u.searchParams.has('autoplay') && !u.searchParams.has('autoPlay')) {
+                        u.searchParams.set('autoplay', '1');
+                    }
+                    if (!u.searchParams.has('playsinline')) {
+                        u.searchParams.set('playsinline', '1');
+                    }
+                    if (typeof isMobileDeviceContext === 'function' && isMobileDeviceContext()) {
+                        if (!u.searchParams.has('mute') && !u.searchParams.has('muted')) {
+                            u.searchParams.set('mute', '0');
+                        }
+                    }
+                    return u.toString();
+                }
+            } catch (_) {}
+            return src;
+        }
+
+        function enhanceEmbedCodeForMobileAutoplay(rawHtml) {
+            let html = String(rawHtml || '');
+            html = html.replace(/<iframe([^>]*)>/gi, (m, attrs) => {
+                let nextAttrs = attrs || '';
+                if (!/allow\s*=/i.test(nextAttrs)) {
+                    nextAttrs += ' allow="autoplay *; encrypted-media *; picture-in-picture *; fullscreen *"';
+                }
+                if (!/allowfullscreen/i.test(nextAttrs)) {
+                    nextAttrs += ' allowfullscreen';
+                }
+                return `<iframe${nextAttrs}>`;
+            });
+            const autoPlayScript = `<script>(function(){
+                function tryPlayAll(){
+                    document.querySelectorAll('video').forEach(function(v){
+                        try {
+                            v.autoplay = true;
+                            v.playsInline = true;
+                            v.setAttribute('playsinline', '');
+                            v.setAttribute('webkit-playsinline', '');
+                            v.setAttribute('autoplay', '');
+                            var p = v.play();
+                            if (p && typeof p.catch === 'function') {
+                                p.catch(function(){
+                                    try {
+                                        v.muted = true;
+                                        var p2 = v.play();
+                                        if (p2 && typeof p2.catch === 'function') p2.catch(function(){});
+                                        var unmuteOnce = function(){
+                                            try { v.muted = false; v.volume = 1; v.play().catch(function(){}); } catch(_){}
+                                            document.removeEventListener('touchstart', unmuteOnce, true);
+                                            document.removeEventListener('click', unmuteOnce, true);
+                                        };
+                                        document.addEventListener('touchstart', unmuteOnce, true);
+                                        document.addEventListener('click', unmuteOnce, true);
+                                    } catch(_){}
+                                });
+                            }
+                        } catch(_){}
+                    });
+                }
+                if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tryPlayAll);
+                else tryPlayAll();
+                setTimeout(tryPlayAll, 450);
+                setTimeout(tryPlayAll, 1400);
+            })();<\/script>`;
+            return html + autoPlayScript;
+        }
+
+        function nudgeEmbedIframeAutoplay(frame) {
+            if (!frame || !frame.contentWindow) return;
+            const payloads = [
+                'play',
+                { type: 'play' },
+                { method: 'play' },
+                { action: 'play' },
+                { event: 'command', func: 'playVideo', args: [] }
+            ];
+            payloads.forEach(msg => {
+                try { frame.contentWindow.postMessage(msg, '*'); } catch (_) {}
+            });
+        }
+
         function resetEmbedIframe() {
             const oldFrame = document.getElementById('embed-element');
             if (!oldFrame) return null;
             const freshFrame = document.createElement('iframe');
             freshFrame.id = 'embed-element';
             freshFrame.className = 'hidden w-full h-full border-0 bg-black';
-            
             freshFrame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-forms');
-            freshFrame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen; presentation');
+            freshFrame.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *; accelerometer; gyroscope');
+            freshFrame.setAttribute('allowautoplay', 'true');
+            freshFrame.setAttribute('playsinline', 'true');
             freshFrame.setAttribute('allowfullscreen', '');
             freshFrame.setAttribute('referrerpolicy', 'no-referrer');
             oldFrame.replaceWith(freshFrame);
@@ -9633,6 +9753,9 @@
             if (loading) loading.classList.remove('hidden');
 
             frame.setAttribute('sandbox', 'allow-scripts');
+            frame.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *');
+            frame.setAttribute('allowautoplay', 'true');
+            frame.setAttribute('playsinline', 'true');
             frame.setAttribute('referrerpolicy', 'no-referrer');
             frame.classList.remove('hidden');
 
@@ -9703,7 +9826,16 @@
       if (window.Hls && Hls.isSupported()) {
         const hls = new Hls({ enableWorker: false, xhrSetup: (xhr) => { xhr.withCredentials = false; } });
         hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(src));
-        hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => notify('parsed', 'CLICK PLAY')));
+        hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {
+          try {
+            v.muted = true;
+            v.play().then(() => {
+              const unmute = () => { try { v.muted = false; v.volume = 1; } catch(_){} document.removeEventListener('touchstart', unmute, true); document.removeEventListener('click', unmute, true); };
+              document.addEventListener('touchstart', unmute, true);
+              document.addEventListener('click', unmute, true);
+            }).catch(() => notify('parsed', 'CLICK PLAY'));
+          } catch (_) { notify('parsed', 'CLICK PLAY'); }
+        }));
         hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) notify('error', 'Stream offline or blocked'); });
         hls.attachMedia(v);
       } else {
@@ -9747,7 +9879,19 @@
     player.src({ src: src, type: detectType(src) });
     const p = player.play();
     if (p && typeof p.catch === 'function') {
-      p.catch(() => notify('parsed', 'CLICK PLAY'));
+      p.catch(() => {
+        try {
+          player.muted(true);
+          const p2 = player.play();
+          if (p2 && typeof p2.then === 'function') {
+            p2.then(() => {
+              const unmute = () => { try { player.muted(false); player.volume(1); } catch(_){} document.removeEventListener('touchstart', unmute, true); document.removeEventListener('click', unmute, true); };
+              document.addEventListener('touchstart', unmute, true);
+              document.addEventListener('click', unmute, true);
+            }).catch(() => notify('parsed', 'CLICK PLAY'));
+          }
+        } catch (_) { notify('parsed', 'CLICK PLAY'); }
+      });
     }
   } else {
     startHlsFallback();
@@ -10834,8 +10978,9 @@
             if (channel.embedCode && !source) {
                 videoWrap.classList.add('hidden');
                 if (frame) {
+                    frame.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *; accelerometer; gyroscope');
                     frame.classList.remove('hidden');
-                    frame.srcdoc = channel.embedCode;
+                    frame.srcdoc = enhanceEmbedCodeForMobileAutoplay(channel.embedCode);
                 }
                 loading.classList.add('hidden');
                 updateStreamIndicator('working', 'EMBED ACTIVE');
@@ -10847,14 +10992,18 @@
                 videoWrap.classList.add('hidden');
                 loading.classList.remove('hidden');
                 if (frame) {
+                    frame.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *; accelerometer; gyroscope');
+                    frame.dataset.embedBaseSrc = source;
                     frame.classList.remove('hidden');
                     frame.onload = () => {
                         if (sessionId !== activePlaySession) return;
                         loading.classList.add('hidden');
                         updateStreamIndicator('working', 'WEB PLAYER');
                         setChannelPlaybackStatus(channel.id, 'working', 'Player loaded');
+                        nudgeEmbedIframeAutoplay(frame);
+                        setTimeout(() => { if (sessionId === activePlaySession) nudgeEmbedIframeAutoplay(frame); }, 800);
                     };
-                    frame.src = source;
+                    frame.src = buildAutoplayEmbedUrl(source);
                 }
                 setTimeout(() => {
                     if (sessionId === activePlaySession) loading.classList.add('hidden');
@@ -11264,7 +11413,7 @@
             try {
                 if (embedEl.dataset.embedBaseSrc) {
                     // Keep autoplay attributes intact on active embed iframe
-                    embedEl.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen; presentation');
+                    embedEl.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *; accelerometer; gyroscope');
                 }
             } catch (_) {}
         }
@@ -12690,11 +12839,13 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
                 const frame = document.createElement('iframe');
                 frame.className = 'mv-slot-iframe';
                 frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-forms');
-                frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+                frame.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *');
+                frame.setAttribute('allowautoplay', 'true');
+                frame.setAttribute('playsinline', 'true');
                 frame.setAttribute('allowfullscreen', '');
                 frame.setAttribute('referrerpolicy', 'no-referrer');
                 const mvMuteBridge = '<script>window.addEventListener("message",function(e){if(!e||!e.data||typeof e.data.__umcMvMute!=="boolean")return;var m=e.data.__umcMvMute;document.querySelectorAll("video,audio").forEach(function(v){try{if(m){v.muted=true;v.volume=0;}else{v.volume=1;v.muted=false;}}catch(_){}});});<\/script>';
-                frame.srcdoc = String(ch.embedCode || '') + mvMuteBridge;
+                frame.srcdoc = (typeof enhanceEmbedCodeForMobileAutoplay === 'function' ? enhanceEmbedCodeForMobileAutoplay(ch.embedCode || '') : String(ch.embedCode || '')) + mvMuteBridge;
                 stage.innerHTML = '';
                 stage.appendChild(frame);
                 const mvShield = document.createElement('div');
@@ -12715,16 +12866,19 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
                 const frame = document.createElement('iframe');
                 frame.className = 'mv-slot-iframe';
                 frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-forms');
-                frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+                frame.setAttribute('allow', 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *');
+                frame.setAttribute('allowautoplay', 'true');
+                frame.setAttribute('playsinline', 'true');
                 frame.setAttribute('allowfullscreen', '');
                 frame.setAttribute('referrerpolicy', 'no-referrer');
                 frame.onload = () => {
                     setSlotDot(idx, 'live');
+                    if (typeof nudgeEmbedIframeAutoplay === 'function') nudgeEmbedIframeAutoplay(frame);
                     if (mvSlots[idx] && mvSlots[idx].muted) {
                         sendIframeMuteCommand(frame, true);
                     }
                 };
-                frame.src = source;
+                frame.src = typeof buildAutoplayEmbedUrl === 'function' ? buildAutoplayEmbedUrl(source) : source;
                 stage.innerHTML = '';
                 stage.appendChild(frame);
                 const mvShield = document.createElement('div');
