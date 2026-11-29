@@ -7635,9 +7635,7 @@
             const tiles = [{ name: 'All', icon: 'layout-grid', logo: '' }];
             (appData?.categories || []).forEach(cat => {
                 if (typeof isCategoryHidden === 'function' && isCategoryHidden(cat)) return;
-                const catChCount = (appData?.channels || []).filter(c => (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'Uncategorized']).includes(cat)).length;
                 if (cat === 'Uncategorized' && !(appData?.channels || []).some(c => c.category === cat)) return;
-                if (catChCount === 0 && typeof isCategoryExplicitlyShown === 'function' && !isCategoryExplicitlyShown(cat)) return;
                 tiles.push({
                     name: cat,
                     icon: appData?.categoryIcons?.[cat] || 'folder',
@@ -7675,7 +7673,10 @@
             if (!menu || !toggle) return;
             if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
 
-            const channels = [...appData.channels].sort((a,b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, {sensitivity:'base', numeric:true}));
+            const channels = [...appData.channels].filter(c => {
+                const cCats = Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'Uncategorized'];
+                return !(typeof isCategoryHidden === 'function' && cCats.every(catName => isCategoryHidden(catName)));
+            }).sort((a,b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, {sensitivity:'base', numeric:true}));
             const esc = value => String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
             menu.innerHTML = `<div class="player-channel-list-heading"><span class="heading-label font-semibold text-xs">All Channels</span><span class="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs">${channels.length}</span></div>` +
                 (channels.length ? channels.map(c => {
@@ -7852,9 +7853,7 @@
             container.innerHTML = '';
             appData.categories.forEach(cat => {
                 if (isCategoryHidden(cat)) return;
-                const catChCount = appData.channels.filter(c => (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'Uncategorized']).includes(cat)).length;
                 if (cat === 'Uncategorized' && !appData.channels.some(c => c.category === cat)) return;
-                if (catChCount === 0 && !isCategoryExplicitlyShown(cat)) return;
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.tabIndex = 0;
@@ -7954,7 +7953,15 @@
                     };
                 });
                 const visBtn = div.querySelector('[data-toggle-visibility]');
-                if (visBtn) visBtn.addEventListener('click', () => toggleCategoryVisibility(cat));
+                if (visBtn) {
+                    visBtn.setAttribute('draggable', 'false');
+                    visBtn.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+                    visBtn.addEventListener('click', (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        toggleCategoryVisibility(cat);
+                    });
+                }
                 const renameButton = div.querySelector('[data-rename-category]');
                 if (renameButton) renameButton.addEventListener('click', () => editCategoryDetails(cat));
                 const deleteButton = div.querySelector('[data-delete-category]');
@@ -8043,6 +8050,12 @@
                     const cats = (Array.isArray(ch.categories) ? ch.categories : [ch.category || 'Uncategorized']).map(c => c === oldName ? nextName : c);
                     return { ...ch, category: ch.category === oldName ? nextName : ch.category, categories: [...new Set(cats)] };
                 });
+                if (Array.isArray(appData.hiddenCategories)) {
+                    appData.hiddenCategories = [...new Set(appData.hiddenCategories.map(c => c === oldName ? nextName : c))];
+                }
+                if (Array.isArray(appData.shownCategories)) {
+                    appData.shownCategories = [...new Set(appData.shownCategories.map(c => c === oldName ? nextName : c))];
+                }
             }
 
             if (!appData.categoryLogos) appData.categoryLogos = {};
@@ -8078,23 +8091,9 @@
 
         function syncEmptyCategoriesVisibility() {
             if (!Array.isArray(appData.hiddenCategories)) appData.hiddenCategories = [];
-            const hiddenSet = new Set(appData.hiddenCategories);
-            (appData.categories || []).forEach(cat => {
-                if (!cat || cat === 'Uncategorized') return;
-                const count = (appData.channels || []).filter(c => {
-                    const cCats = Array.isArray(c.categories) && c.categories.length
-                        ? c.categories
-                        : [c.category].filter(Boolean);
-                    return cCats.includes(cat);
-                }).length;
-                if (count === 0) {
-                    hiddenSet.add(cat);
-                } else {
-                    hiddenSet.delete(cat);
-                }
-            });
-            appData.hiddenCategories = Array.from(hiddenSet);
-            if (currentCategory && currentCategory !== 'All' && hiddenSet.has(currentCategory)) {
+            const validSet = new Set(appData.categories || []);
+            appData.hiddenCategories = [...new Set(appData.hiddenCategories.map(c => String(c || '').trim()).filter(c => c && validSet.has(c)))];
+            if (currentCategory && currentCategory !== 'All' && isCategoryHidden(currentCategory)) {
                 currentCategory = 'All';
                 const catTitle = document.getElementById('category-title');
                 if (catTitle) catTitle.textContent = 'All Channels';
@@ -8102,29 +8101,38 @@
         }
 
         function isCategoryHidden(catName) {
-            return Array.isArray(appData.hiddenCategories) && appData.hiddenCategories.includes(catName);
+            const target = String(catName || '').trim();
+            if (!target || !Array.isArray(appData.hiddenCategories)) return false;
+            return appData.hiddenCategories.some(c => String(c || '').trim() === target);
         }
 
         function isCategoryExplicitlyShown(catName) {
-            return Array.isArray(appData.shownCategories) && appData.shownCategories.includes(catName);
+            const target = String(catName || '').trim();
+            if (!target) return false;
+            if (isCategoryHidden(target)) return false;
+            if (Array.isArray(appData.shownCategories) && appData.shownCategories.some(c => String(c || '').trim() === target)) return true;
+            return target !== 'Uncategorized';
         }
 
         async function toggleCategoryVisibility(catName) {
-            if (!catName) return;
+            const target = String(catName || '').trim();
+            if (!target) return;
             if (!Array.isArray(appData.hiddenCategories)) appData.hiddenCategories = [];
             if (!Array.isArray(appData.shownCategories)) appData.shownCategories = [];
-            const idx = appData.hiddenCategories.indexOf(catName);
+            const wasHidden = isCategoryHidden(target);
             let nowHidden = false;
-            if (idx >= 0) {
-                appData.hiddenCategories.splice(idx, 1);
-                if (!appData.shownCategories.includes(catName)) appData.shownCategories.push(catName);
+            if (wasHidden) {
+                appData.hiddenCategories = appData.hiddenCategories.filter(c => String(c || '').trim() !== target);
+                if (!appData.shownCategories.some(c => String(c || '').trim() === target)) {
+                    appData.shownCategories.push(target);
+                }
                 nowHidden = false;
             } else {
-                appData.hiddenCategories.push(catName);
-                appData.shownCategories = appData.shownCategories.filter(s => s !== catName);
+                appData.hiddenCategories = [...new Set([...appData.hiddenCategories.map(c => String(c || '').trim()).filter(Boolean), target])];
+                appData.shownCategories = appData.shownCategories.filter(s => String(s || '').trim() !== target);
                 nowHidden = true;
             }
-            if (nowHidden && currentCategory === catName) {
+            if (nowHidden && currentCategory === target) {
                 currentCategory = 'All';
                 const catTitle = document.getElementById('category-title');
                 if (catTitle) catTitle.textContent = 'All Channels';
@@ -8144,8 +8152,12 @@
                 }));
             } catch (_) {}
             renderAll();
-            showNotification(nowHidden ? `"${catName}" hidden.` : `"${catName}" shown.`);
-            scheduleCategorySave();
+            showNotification(nowHidden ? `"${target}" hidden.` : `"${target}" shown.`);
+            if (catSaveDebounceTimer) {
+                clearTimeout(catSaveDebounceTimer);
+                catSaveDebounceTimer = null;
+            }
+            await saveData();
         }
 
         async function openAddChannelForCategory(catName) {
@@ -8204,6 +8216,7 @@
             reordered.splice(toIdx, 0, moved);
             appData.categories = reordered;
             renderSidebarCategories();
+            renderMobileTopCategoryStrip();
             renderManageCategories();
             scheduleCategorySave();
         }
@@ -8221,6 +8234,7 @@
             [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
             appData.categories = reordered;
             renderSidebarCategories();
+            renderMobileTopCategoryStrip();
             renderManageCategories();
             scheduleCategorySave();
         }
@@ -8254,6 +8268,17 @@
         function deleteCategory(cat) {
             appData.channels = appData.channels.map(channel => channel.category === cat ? { ...channel, category: 'Uncategorized' } : channel);
             appData.categories = appData.categories.filter(c => c !== cat);
+            if (Array.isArray(appData.hiddenCategories)) {
+                appData.hiddenCategories = appData.hiddenCategories.filter(c => String(c || '').trim() !== String(cat || '').trim());
+            }
+            if (Array.isArray(appData.shownCategories)) {
+                appData.shownCategories = appData.shownCategories.filter(c => String(c || '').trim() !== String(cat || '').trim());
+            }
+            if (currentCategory === cat) {
+                currentCategory = 'All';
+                const catTitle = document.getElementById('category-title');
+                if (catTitle) catTitle.textContent = 'All Channels';
+            }
             saveData(); renderAll(); showNotification(`Category "${cat}" deleted.`);
         }
 
@@ -8271,15 +8296,21 @@
             const emptyState = document.getElementById('empty-state');
             const frag = document.createDocumentFragment();
 
+            if (currentCategory && currentCategory !== 'All' && isCategoryHidden(currentCategory)) {
+                currentCategory = 'All';
+                const catTitleFix = document.getElementById('category-title');
+                if (catTitleFix) catTitleFix.textContent = 'All Channels';
+            }
+
             const matches = appData.channels.filter(c => {
                 const cCats = Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'Uncategorized'];
-                if (cCats.some(catName => isCategoryHidden(catName))) return false;
+                if (cCats.every(catName => isCategoryHidden(catName))) return false;
                 return (currentCategory === 'All' || cCats.includes(currentCategory)) &&
                     (!searchQuery || String(c.name || '').toLowerCase().includes(searchQuery));
             });
 
             const shownEmptyCats = (!searchQuery && currentCategory === 'All')
-                ? (appData.categories || []).filter(cat => !isCategoryHidden(cat) && isCategoryExplicitlyShown(cat))
+                ? (appData.categories || []).filter(cat => !isCategoryHidden(cat) && Array.isArray(appData.shownCategories) && appData.shownCategories.includes(cat))
                 : [];
 
             grid.innerHTML = '';
@@ -8328,7 +8359,8 @@
                 if (isCategoryHidden(category)) return;
                 const channelsRaw = matches.filter(c => (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'Uncategorized']).includes(category));
                 const channels = appData.channelManualOrder ? channelsRaw : channelsRaw.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),undefined,{sensitivity:'base'}));
-                if (!channels.length && !isCategoryExplicitlyShown(category)) return;
+                const explicitlyInShown = Array.isArray(appData.shownCategories) && appData.shownCategories.includes(category);
+                if (!channels.length && currentCategory === 'All' && !explicitlyInShown) return;
                 if (!channels.length && currentCategory !== 'All' && currentCategory === category) {
                     grid.classList.add('hidden');
                     emptyState.classList.remove('hidden');
@@ -9485,7 +9517,12 @@
                 try {
                     const imported = JSON.parse(e.target.result);
                     if (Array.isArray(imported)) appData.channels = imported;
-                    else if (imported.channels) { appData.channels = imported.channels; if (imported.categories) appData.categories = imported.categories; }
+                    else if (imported.channels) {
+                        appData.channels = imported.channels;
+                        if (imported.categories) appData.categories = imported.categories;
+                        if (Array.isArray(imported.hiddenCategories)) appData.hiddenCategories = imported.hiddenCategories;
+                        if (Array.isArray(imported.shownCategories)) appData.shownCategories = imported.shownCategories;
+                    }
                     saveData(); renderAll(); showNotification(`Restored ${appData.channels.length} channels.`);
                 } catch (_) { showNotification("Invalid JSON backup file.", "error"); }
                 event.target.value = '';
@@ -12436,7 +12473,7 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
             return list.filter(ch => {
                 if (!ch || ch.contentType === 'app') return false;
                 const cCats = Array.isArray(ch.categories) && ch.categories.length ? ch.categories : [ch.category || 'Uncategorized'];
-                if (cCats.some(catName => hiddenFn(catName))) return false;
+                if (cCats.every(catName => hiddenFn(catName))) return false;
                 const url = String(ch.url || '').trim();
                 const hasLinks = Array.isArray(ch.links) && ch.links.some(l => l && l.url);
                 return !!(url || hasLinks || ch.embedCode);
