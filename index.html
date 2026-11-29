@@ -248,9 +248,10 @@
             border-color: rgba(99, 102, 241, 0.8);
             box-shadow: 0 12px 28px -8px rgba(79, 70, 229, 0.35);
         }
-        .channel-card:hover .play-overlay,
-        .channel-card:focus-visible .play-overlay {
-            opacity: 1;
+        @media (hover: hover) and (pointer: fine) {
+            .channel-card:hover .play-overlay {
+                opacity: 1;
+            }
         }
 
         #umc-live-tv-app.sidebar-hidden > aside { display: none !important; }
@@ -5711,7 +5712,6 @@
                 syncMobileRotateButtonVisibility();
                 setupMobileTiltForceLandscape();
                                 hideSplashScreen();
-                focusFirstChannelCard();
             } catch (error) {
                 hideSplashScreen();
                 showNotification(error.message || 'App could not start. Please refresh.', 'error');
@@ -7840,7 +7840,6 @@
             renderChannels();
             renderMobileTopCategoryStrip();
             closeMobileSidebarDrawer();
-            focusFirstChannelCard();
         }
 
         document.addEventListener('click', (event) => {
@@ -9404,7 +9403,6 @@
             document.getElementById('search-input').value = '';
             showView('grid');
             renderChannels();
-            focusFirstChannelCard();
         }
 
         async function editChannel(id, sessionAlreadyChecked = false) {
@@ -11362,7 +11360,6 @@
             document.getElementById('mini-player-actions')?.remove();
             clearTimeout(playerOverlayTimeout);
             showView('grid');
-            focusFirstChannelCard();
         }
 
         function isFullscreenPlayerMode() {
