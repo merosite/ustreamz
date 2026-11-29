@@ -1593,8 +1593,14 @@
         }
         #umc-live-tv-app.mobile-drawer-open #grid-scroll-container,
         #umc-live-tv-app.mobile-drawer-dragging #grid-scroll-container {
-            overflow-y: hidden !important;
+            overflow-y: auto !important;
             touch-action: none !important;
+            overscroll-behavior: none !important;
+        }
+        #umc-live-tv-app #grid-scroll-container::-webkit-scrollbar {
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
         }
 
         /* modals always above drawer + backdrop */
@@ -1617,6 +1623,9 @@
             -webkit-overflow-scrolling: touch;
             touch-action: pan-y;
             scroll-behavior: auto !important;
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
+            contain: layout style;
         }
         #umc-live-tv-app .channel-card,
         #umc-live-tv-app .channel-card:hover,
@@ -11943,8 +11952,34 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
                 if (window.lucide && a && a.querySelector('i[data-lucide]')) lucide.createIcons({ root: a });
             }
 
+            let lockedGridScrollTop = null;
+            const lockGridScrollPosition = () => {
+                const gs = document.getElementById('grid-scroll-container');
+                if (gs && lockedGridScrollTop === null) lockedGridScrollTop = gs.scrollTop;
+            };
+            const unlockGridScrollPosition = () => {
+                const gs = document.getElementById('grid-scroll-container');
+                if (gs && lockedGridScrollTop !== null && gs.scrollTop !== lockedGridScrollTop) {
+                    gs.scrollTop = lockedGridScrollTop;
+                }
+                lockedGridScrollTop = null;
+            };
+            {
+                const gs = document.getElementById('grid-scroll-container');
+                if (gs && !gs.__drawerScrollPinBound) {
+                    gs.__drawerScrollPinBound = true;
+                    gs.addEventListener('scroll', () => {
+                        if (!isMob()) return;
+                        if (lockedGridScrollTop !== null && (drawerOpen || appEl.classList.contains('mobile-drawer-dragging'))) {
+                            if (gs.scrollTop !== lockedGridScrollTop) gs.scrollTop = lockedGridScrollTop;
+                        }
+                    }, { passive: true });
+                }
+            }
+
             function openDrawer() {
                 if (!isMob() || fsActive()) return;
+                lockGridScrollPosition();
                 drawerOpen = true;
                 guard();
                 appEl.classList.add('mobile-drawer-open');
@@ -11958,6 +11993,7 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
                 if (wasOpen || appEl.classList.contains('mobile-drawer-open')) guard();
                 appEl.classList.remove('mobile-drawer-open');
                 clearDragStyles();
+                unlockGridScrollPosition();
                 if (!fromHistory) reconcileHistory();
             }
             const openDrawerFast = () => openDrawer();
@@ -12053,6 +12089,7 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
                         try { el.setPointerCapture(e.pointerId); st.captured = true; } catch (_) {}
                         const a = getAside();
                         const bd = getBackdrop();
+                        lockGridScrollPosition();
                         appEl.classList.add('mobile-drawer-dragging');
                         if (a) a.classList.add('is-dragging');
                         if (bd) bd.classList.add('is-dragging');
