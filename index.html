@@ -1640,6 +1640,43 @@
             contain: layout style;
         }
         #umc-live-tv-app .channel-card .play-overlay { display: none !important; }
+
+        /* Mobile non-admin: disable long-press callout & all hover visual states on channels (click/tap works smoothly) */
+        #umc-live-tv-app:not(.is-admin-logged-in),
+        #umc-live-tv-app:not(.is-admin-logged-in) * {
+            -webkit-touch-callout: none !important;
+        }
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:hover,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:active,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:focus,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:focus-visible {
+            transform: none !important;
+            border-color: rgba(30, 41, 59, 0.9) !important;
+            box-shadow: none !important;
+            transition: none !important;
+        }
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card.is-playing:hover,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card.is-playing:active {
+            border-color: #6366f1 !important;
+        }
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card.is-premium-user:hover,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card.is-premium-user:active {
+            border-color: #eab308 !important;
+            box-shadow: 0 6px 22px -6px rgba(234, 179, 8, 0.38) !important;
+        }
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card.is-premium-user:hover h3,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card.is-premium-user:active h3 {
+            color: #090d16 !important;
+        }
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:hover .channel-logo-img,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:active .channel-logo-img {
+            transform: none !important;
+            transition: none !important;
+        }
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:not(.is-premium-user):hover h3,
+        #umc-live-tv-app:not(.is-admin-logged-in) .channel-card:not(.is-premium-user):active h3 {
+            color: #f1f5f9 !important;
+        }
     }
     @media (min-width: 768px) {
         #drawer-edge-swipe { display: none !important; }
@@ -3872,6 +3909,13 @@
 
             function blockContextMenu(e) {
                 if (e) {
+                    const isMobView = (window.innerWidth || document.documentElement.clientWidth || 1024) <= 767;
+                    if (isMobView && !window.isAdminLoggedIn) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                        return false;
+                    }
                     if (!window.__firstRightClickRefreshed) {
                         window.__firstRightClickRefreshed = true;
                         try {
@@ -5765,6 +5809,8 @@
 
         function updateAdminLoginStatusUI(loggedIn, _emailText) {
             window.isAdminLoggedIn = !!loggedIn;
+            const appRootAdminEl = document.getElementById('umc-live-tv-app');
+            if (appRootAdminEl) appRootAdminEl.classList.toggle('is-admin-logged-in', !!loggedIn);
             const userBtn = document.getElementById('admin-user-icon-btn');
             const badge = document.getElementById('admin-login-status-badge');
             const emailEl = document.getElementById('admin-profile-email-text');
