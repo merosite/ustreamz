@@ -1662,7 +1662,7 @@
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 12px rgba(2, 6, 23, 0.45) !important;
             color: #f8fafc !important;
         }
-        #mob-3dot-sidebar-btn svg { width: 20px !important; height: 20px !important; }
+        #mob-3dot-sidebar-btn svg { width: 22px !important; height: 22px !important; }
         #umc-live-tv-app #category-title {
             font-size: clamp(16px, 4.8vw, 20px) !important;
             min-width: 0;
@@ -1670,8 +1670,24 @@
             text-overflow: ellipsis;
             white-space: nowrap;
         }
-        #umc-live-tv-app #header-download-app-btn {
-            width: 36px; height: 36px !important; padding: 0 !important; justify-content: center;
+        #umc-live-tv-app #header-download-app-btn,
+        #umc-live-tv-app #admin-home-logout-btn,
+        #umc-live-tv-app #user-logout-icon-btn {
+            width: 36px !important;
+            height: 36px !important;
+            padding: 0 !important;
+            gap: 0 !important;
+            justify-content: center !important;
+            border-radius: 12px !important;
+        }
+        #umc-live-tv-app #admin-home-logout-btn span,
+        #umc-live-tv-app #user-logout-icon-btn span {
+            display: none !important;
+        }
+        #umc-live-tv-app #admin-home-logout-btn svg,
+        #umc-live-tv-app #user-logout-icon-btn svg {
+            width: 17px !important;
+            height: 17px !important;
         }
         /* search = icon only until tapped */
         #umc-live-tv-app #view-grid .tv-search-box {
@@ -7658,24 +7674,37 @@
             if (appEl) appEl.classList.remove('mobile-drawer-open');
         }
 
+        function getDesktopCategoryFallbackIcon(cat) {
+            const lc = String(cat || '').toLowerCase();
+            if (lc === 'all') return 'layout-grid';
+            if (lc.includes('nepal')) return 'flag-triangle-right';
+            if (lc.includes('hindi') || lc.includes('india')) return 'sparkles';
+            if (lc.includes('news')) return 'newspaper';
+            if (lc.includes('sport')) return 'trophy';
+            if (lc.includes('movie')) return 'film';
+            if (lc.includes('music')) return 'music';
+            return 'folder';
+        }
+
         function renderMobileTopCategoryStrip() {
             const strip = document.getElementById('mobile-top-category-strip');
             if (!strip) return;
-            const tiles = [{ name: 'All', icon: 'layout-grid', logo: '' }];
+            const tiles = [{ name: 'All', customIcon: '', fallbackIcon: 'layout-grid', logo: '' }];
             (appData?.categories || []).forEach(cat => {
                 if (typeof isCategoryHidden === 'function' && isCategoryHidden(cat)) return;
                 if (cat === 'Uncategorized' && !(appData?.channels || []).some(c => c.category === cat)) return;
                 tiles.push({
                     name: cat,
-                    icon: appData?.categoryIcons?.[cat] || 'folder',
+                    customIcon: appData?.categoryIcons?.[cat] || '',
+                    fallbackIcon: getDesktopCategoryFallbackIcon(cat),
                     logo: appData?.categoryLogos?.[cat] || ''
                 });
             });
             strip.innerHTML = tiles.map(t => {
                 const isAct = (currentCategory === t.name);
                 const visual = t.logo
-                    ? `<img src="${escapeLogoAttr(t.logo)}" alt="" class="w-5 h-5 object-contain" onerror="this.style.display='none'">`
-                    : renderIconVisual(t.icon, t.name === 'All' ? 'layout-grid' : 'folder', 'w-3.5 h-3.5 text-xs');
+                    ? `<img src="${escapeLogoAttr(t.logo)}" alt="" class="w-5 h-5 rounded object-contain" onerror="this.style.display='none'">`
+                    : renderIconVisual(t.customIcon, t.fallbackIcon, 'w-4 h-4 text-sm');
                 return `<button type="button" onclick="setCategory('${escapeLogoAttr(t.name)}'); closeMobileSidebarDrawer();" class="mobile-cat-tile ${isAct ? 'active' : ''}" title="${escapeLogoAttr(t.name)}">
                     <span class="mobile-cat-tile-icon">${visual}</span>
                     <span class="mobile-cat-tile-label">${escapeLogoAttr(t.name)}</span>
@@ -11959,7 +11988,7 @@ ${cfg.updateUrl}` : 'No update URL configured yet.';
                     dotBtn.id = 'mob-3dot-sidebar-btn';
                     dotBtn.setAttribute('aria-label', 'Show or hide side panel');
                     dotBtn.setAttribute('title', 'Side panel');
-                    dotBtn.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.2" r="2.3"></circle><circle cx="12" cy="12" r="2.3"></circle><circle cx="12" cy="18.8" r="2.3"></circle></svg>`;
+                    dotBtn.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="4.8" cy="6.2" r="2.1" fill="#f97316"></circle><rect x="8.8" y="4.8" width="11.6" height="2.8" rx="1.4" fill="#f8fafc"></rect><circle cx="4.8" cy="12" r="2.1" fill="#f97316"></circle><rect x="8.8" y="10.6" width="11.6" height="2.8" rx="1.4" fill="#f8fafc"></rect><circle cx="4.8" cy="17.8" r="2.1" fill="#f97316"></circle><rect x="8.8" y="16.4" width="11.6" height="2.8" rx="1.4" fill="#f8fafc"></rect></svg>`;
                     dotBtn.addEventListener('click', (e) => {
                         e.preventDefault();
                         e.stopPropagation();
